@@ -22,7 +22,7 @@ function prtvc_get_default_options() {
     return [
         'words_per_minute' => 200,
         'show_reading_time' => true,
-        'show_view_count' => true,
+        'show_view_count' => false,
     ];
 }
 
