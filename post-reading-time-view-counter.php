@@ -17,16 +17,14 @@ define('PRTVC_VERSION', '1.0.0');
 define('PRTVC_DIR', plugin_dir_path(__FILE__));
 define('PRTVC_URL', plugin_dir_url(__FILE__));
 
-// Default options
 function prtvc_get_default_options() {
     return [
-        'words_per_minute' => 200,
+        'words_per_minute'  => 200,
         'show_reading_time' => true,
-        'show_view_count' => false,
+        'show_view_count'   => true,
     ];
 }
 
-// Register settings
 add_action('admin_init', 'prtvc_register_settings');
 function prtvc_register_settings() {
     register_setting('prtvc_options', 'prtvc_settings', [
@@ -65,7 +63,6 @@ function prtvc_sanitize_settings($input) {
     return $sanitized;
 }
 
-// Add admin menu page (uses options table)
 add_action('admin_menu', 'prtvc_add_admin_page');
 function prtvc_add_admin_page() {
     add_options_page(
@@ -92,7 +89,6 @@ function prtvc_options_page() {
     <?php
 }
 
-// Count views on single post (action on template_redirect)
 add_action('template_redirect', 'prtvc_count_view');
 function prtvc_count_view() {
     if (!is_singular('post') || !is_main_query()) {
@@ -104,16 +100,14 @@ function prtvc_count_view() {
     update_post_meta($post_id, '_prtvc_views', $views + 1);
 }
 
-// Calculate reading time (helper)
 function prtvc_calculate_reading_time($post_id) {
-    $options = get_option('prtvc_settings', prtvc_get_default_options());
-    $content = get_post_field('post_content', $post_id);
+    $options    = get_option('prtvc_settings', prtvc_get_default_options());
+    $content    = get_post_field('post_content', $post_id);
     $word_count = str_word_count(strip_tags($content));
-    $minutes = ceil($word_count / $options['words_per_minute']);
+    $minutes    = ceil($word_count / $options['words_per_minute']);
     return $minutes;
 }
 
-// Add reading time & views to post content (filter on the_content)
 add_filter('the_content', 'prtvc_add_to_content');
 function prtvc_add_to_content($content) {
     if (!is_singular('post') || !is_main_query()) {
@@ -137,10 +131,9 @@ function prtvc_add_to_content($content) {
 
     $output .= '</div>';
 
-    return $output . $content;  // prepend to content
+    return $output . $content; 
 }
 
-// Optional: shortcode to display views anywhere
 add_shortcode('prtvc_views', 'prtvc_views_shortcode');
 function prtvc_views_shortcode() {
     if (!is_singular('post')) {
@@ -148,4 +141,79 @@ function prtvc_views_shortcode() {
     }
     $views = (int) get_post_meta(get_the_ID(), '_prtvc_views', true);
     return number_format($views);
+}
+
+// Highlighted section comments
+
+function prtvc_get_highlights($post_id) {
+    $highlights = get_post_meta($post_id, '_prtvc_highlights', true);
+    return $highlights ? json_decode($highlights, true) : [];
+}
+
+
+
+add_action('wp_ajax_nopriv_prtvc_save_highlight', 'prtvc_ajax_save_highlight');
+add_action('wp_ajax_prtvc_save_highlight', 'prtvc_ajax_save_highlight');
+
+function prtvc_ajax_save_highlight() {
+    check_ajax_referer('prtvc_highlight_nonce', 'nonce');
+
+    $post_id = isset($_POST['post_id']) ? absint($_POST['post_id']) : 0;
+    $start   = isset($_POST['start'])   ? absint($_POST['start'])   : 0;
+    $end     = isset($_POST['end'])     ? absint($_POST['end'])     : 0;
+    $text    = isset($_POST['text'])    ? sanitize_text_field($_POST['text']) : '';
+    $comment = isset($_POST['comment']) ? sanitize_textarea_field($_POST['comment']) : '';
+
+    if (!$post_id || $end <= $start || empty($text)) {
+        wp_send_json_error(['message' => 'Invalid data']);
+    }
+
+    $highlights = prtvc_get_highlights($post_id);
+
+    $new_highlight = [
+        'id'      => 'hl_' . time() . '_' . wp_rand(10000, 99999),
+        'text'    => $text,
+        'comment' => $comment,
+        'start'   => $start,
+        'end'     => $end,
+        'created' => gmdate('c'),
+        'ip_hash' => hash('sha256', $_SERVER['REMOTE_ADDR'] . 'prtvc_salt_2025')
+    ];
+
+    $highlights[] = $new_highlight;
+
+    update_post_meta($post_id, '_prtvc_highlights', wp_json_encode($highlights));
+
+    wp_send_json_success([
+        'highlight' => $new_highlight,
+        'total'     => count($highlights)
+    ]);
+}
+
+add_action('wp_enqueue_scripts', 'prtvc_enqueue_highlight_js');
+
+function prtvc_enqueue_highlight_js() {
+    if (!is_singular('post')) {
+        return;
+    }
+
+    wp_enqueue_script('prtvc-highlight', plugin_dir_url(__FILE__) . 'assets/js/highlight.js', [], '1.0', true);
+    wp_enqueue_style('prtvc-highlight', plugin_dir_url(__FILE__) . 'assets/css/highlight.css', [], '1.0');
+
+    wp_localize_script('prtvc-highlight', 'prtvcAjax', [
+        'ajaxurl' => admin_url('admin-ajax.php'),
+        'nonce'   => wp_create_nonce('prtvc_highlight_nonce')
+    ]);
+
+    global $post;
+    if ($post && is_singular('post')) {
+        
+        
+        $highlights = prtvc_get_highlights($post->ID);
+
+        wp_localize_script('prtvc-highlight', 'prtvcPost', [
+            'id'         => $post->ID,
+            'highlights' => $highlights ?: []     
+        ]);
+    }
 }
