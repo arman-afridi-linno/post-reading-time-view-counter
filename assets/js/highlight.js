@@ -1,5 +1,4 @@
 document.addEventListener('DOMContentLoaded', () => {
-    console.log('DOMContentLoaded');
     const content = document.querySelector('.entry-content');
     if (!content) return;
 
@@ -7,7 +6,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let visibleLimit        = 30;
     let sidebar             = null;
     let commentListEl       = null;
-    let activeHighlightSpan = null;
     let toolbar             = null;
     let currentRange        = null;
     
@@ -15,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (highlights.length > 0) {
             createGlobalIcon();
             createSidebar();
+            renderAllHighlights();
         }
     }
 
@@ -61,7 +60,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function closeSidebar() {
         if (sidebar) sidebar.classList.remove('open');
-        removeActiveHighlight();
+        document.querySelectorAll('.prtvc-highlight-active').forEach(el => el.classList.remove('prtvc-highlight-active'));
     }
 
     function renderComments() {
@@ -73,6 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
         visibleItems.forEach(hl => {
             const item = document.createElement('div');
             item.className = 'prtvc-comment-item';
+            item.dataset.id = hl.id;
             item.innerHTML = `
                 <div class="prtvc-comment-text">${esc(hl.comment || 'No comment')}</div>
                 <div class="prtvc-comment-meta">
@@ -80,7 +80,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
             `;
             item.addEventListener('click', () => {
-                highlightText(hl.start, hl.end);
+                activateHighlight(hl.id);
             });
             commentListEl.appendChild(item);
         });
@@ -98,64 +98,87 @@ document.addEventListener('DOMContentLoaded', () => {
         return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function removeActiveHighlight() {
-        if (activeHighlightSpan) {
-            const parent = activeHighlightSpan.parentNode;
-            while (activeHighlightSpan.firstChild) {
-                parent.insertBefore(activeHighlightSpan.firstChild, activeHighlightSpan);
+    function renderAllHighlights() {
+        highlights.forEach(hl => {
+            if (document.querySelector(`.prtvc-highlight-underline[data-id="${hl.id}"]`)) return; 
+
+            const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null, false);
+            let currentIdx = 0;
+            const nodesToWrap = [];
+
+            while(walker.nextNode()) {
+                const node = walker.currentNode;
+                const nodeLen = node.nodeValue.length;
+                const nodeStart = currentIdx;
+                const nodeEnd   = currentIdx + nodeLen;
+
+                if (Math.max(nodeStart, hl.start) < Math.min(nodeEnd, hl.end)) {
+                    nodesToWrap.push({
+                        node: node,
+                        relStart: Math.max(0, hl.start - nodeStart),
+                        relEnd: Math.min(nodeLen, hl.end - nodeStart)
+                    });
+                }
+
+                currentIdx += nodeLen;
+                if (currentIdx >= hl.end) break; 
             }
-            parent.removeChild(activeHighlightSpan);
-            activeHighlightSpan = null;
-        }
+
+            nodesToWrap.forEach(item => {
+                try {
+                    const range = document.createRange();
+                    range.setStart(item.node, item.relStart);
+                    range.setEnd(item.node, item.relEnd);
+
+                    const span = document.createElement('span');
+                    span.className = 'prtvc-highlight-underline';
+                    span.dataset.id = hl.id;
+                    span.addEventListener('click', (e) => {
+                        e.stopPropagation(); 
+                        activateHighlight(hl.id);
+                    });
+
+                    range.surroundContents(span);
+                } catch(e) {
+                    console.warn(`Failed to wrap node for highlight ${hl.id}`, e);
+                }
+            });
+        });
     }
 
-    function highlightText(start, end) {
+    function activateHighlight(id) {
 
-        removeActiveHighlight();
-
-        if (end <= start) return;
-        
-        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, null, false);
-        let currentIdx = 0;
-        let startNode = null, startOffset = 0;
-        let endNode = null, endOffset = 0;
-        let foundStart = false;
-
-        while(walker.nextNode()) {
-
-            const node = walker.currentNode;
-            const len  = node.nodeValue.length;
-            
-            if (!foundStart && currentIdx + len > start) {
-                startNode   = node;
-                startOffset = start - currentIdx;
-                foundStart  = true;
-            }
-            
-            if (foundStart && currentIdx + len >= end) {
-                endNode   = node;
-                endOffset = end - currentIdx;
-                break;
-            }
-            
-            currentIdx += len;
+        if (!sidebar || !sidebar.classList.contains('open')) {
+            if (!sidebar) createSidebar();
+            sidebar.classList.add('open');
+            renderComments(); 
         }
 
-        if (startNode && endNode) {
-            const range = document.createRange();
-            try {
-                range.setStart(startNode, startOffset);
-                range.setEnd(endNode, endOffset);
+        document.querySelectorAll('.prtvc-highlight-active').forEach(el => el.classList.remove('prtvc-highlight-active'));
+        
+        const segments = document.querySelectorAll(`.prtvc-highlight-underline[data-id="${id}"]`);
+        if (segments.length > 0) {
+            segments.forEach(span => span.classList.add('prtvc-highlight-active'));
+            
+            segments[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
 
-                const span      = document.createElement('span');
-                span.className  = 'prtvc-highlight-active';
-                range.surroundContents(span);
-                activeHighlightSpan = span;
-                
-                span.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            } catch(e) {
-                console.error('Failed to highlight range:', e);
-            }
+        const targetComment = highlights.find(h => h.id === id);
+        if (targetComment) {
+             const idx = highlights.indexOf(targetComment);
+             if (idx >= visibleLimit) {
+                 visibleLimit = idx + 3;
+                 renderComments();
+             }
+             
+             setTimeout(() => {
+                 const sidebarItem = sidebar.querySelector(`.prtvc-comment-item[data-id="${id}"]`);
+                 if (sidebarItem) {
+                     sidebarItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                     sidebarItem.style.borderColor = '#ffc107'; 
+                     setTimeout(() => sidebarItem.style.borderColor = '', 2000);
+                 }
+             }, 100);
         }
     }
 
@@ -271,14 +294,12 @@ document.addEventListener('DOMContentLoaded', () => {
         .then(res => {
             if (res.success) {
 
-                highlights.push({
-                    start: data.start,
-                    end: data.end,
-                    comment: data.comment,
-                    created: new Date().toISOString()
-                });
+                const newHl = res.data.highlight; 
+                highlights.push(newHl);
                 
                 if (highlights.length === 1) initInterface();
+                else renderAllHighlights();
+                
                 if (sidebar && sidebar.classList.contains('open')) renderComments();
                 
                 resetToolbar();
@@ -296,6 +317,5 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Init
     initInterface();
 });

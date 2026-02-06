@@ -12,7 +12,9 @@
 if (!defined('ABSPATH')) {
     exit;
 }
-
+// print_r(__FILE__);
+// print_r(plugin_dir_path(__FILE__));
+// print_r(plugin_dir_url(__FILE__));
 define('PRTVC_VERSION', '1.0.0');
 define('PRTVC_DIR', plugin_dir_path(__FILE__));
 define('PRTVC_URL', plugin_dir_url(__FILE__));
@@ -77,7 +79,7 @@ function prtvc_add_admin_page() {
 function prtvc_options_page() {
     ?>
     <div class="wrap">
-        <h1>Post Reading Time & View Counter Settings</h1>
+        <h1><?php echo("Post Reading Time & View Counter Settings") ?></h1>
         <form method="post" action="options.php">
             <?php
             settings_fields('prtvc_options');

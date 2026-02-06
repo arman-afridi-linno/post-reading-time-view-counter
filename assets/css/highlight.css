@@ -1,6 +1,18 @@
+/* Persistent Underlines */
+.prtvc-highlight-underline {
+    border-bottom: 2px solid #ffeeba;
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s;
+}
+
+.prtvc-highlight-underline:hover {
+    background-color: rgba(255, 243, 205, 0.3);
+}
+
+/* Active State (Brighter) */
 .prtvc-highlight-active {
-    background-color: #ffeeba;
-    border-bottom: 2px solid #ffc107;
+    background-color: #fff3cd !important;
+    border-bottom: 2px solid #ffc107 !important;
 }
 
 .prtvc-global-icon {
